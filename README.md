@@ -18,6 +18,27 @@ open build/Overview.app
 - **Hacker News**: the "top 10" selection of hckrnews.com: the 10 stories with the most points. hckrnews.com applies it per UTC day and lists the stories newest first; Overview uses the past 24 hours and lists them by points, most first. Data comes from the Algolia Hacker News Search API (`https://hn.algolia.com/api`) in one request, at most once per 10 minutes, including after a failure. Each row shows the title, the source site, and points/comments. Clicking the title opens the Hacker News discussion; clicking the source opens the article.
 - **Claude sessions**: `hooks/session-status.py`, registered as a Claude Code hook in `~/.claude/settings.json` for SessionStart, UserPromptSubmit, PreToolUse, PermissionRequest, Notification, Stop, StopFailure and SessionEnd. It writes one file per session to `~/.claude/overview-sessions/` with the session ID, working directory, state and timestamp. Files not updated for 12 hours are ignored.
 
+## Person-message cue
+
+While the Slack Dock badge shows unread messages and the latest message in at least one unread conversation came from a person, the dashboard shows two cues:
+
+- A band across the top edge of the window: soft colour blobs that drift left to right and slowly change hue.
+- A soft orange halo around the Messages tile that pulses every 4 seconds.
+
+A sender counts as a bot when `users.info` reports `is_bot` or `is_app_user`, when the event carries a `bot_id`, or when the sender is Slackbot. Teams messages do not trigger the cues, because Overview reads only the Teams Dock badge and has no sender information.
+
+To show the cues without a real message:
+
+```bash
+defaults write com.bamfhealth.overview simulatePersonMessage -bool true
+```
+
+To stop:
+
+```bash
+defaults delete com.bamfhealth.overview simulatePersonMessage
+```
+
 ## Permissions after rebuild
 
 The app has an ad-hoc signature. `build.sh` sets its designated requirement to the bundle identifier `com.bamfhealth.overview` instead of the default cdhash, so Accessibility and Calendar grants stay valid after a rebuild. Builds made before this change had cdhash requirements; remove their entries from the Accessibility list once and add the app again.

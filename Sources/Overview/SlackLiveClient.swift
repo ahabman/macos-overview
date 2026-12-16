@@ -10,6 +10,8 @@ struct SlackUnread: Identifiable, Equatable {
     var channelName: String // channel name without "#"; empty for DMs
     var latest: Date
     var count: Int
+    /// True when the latest message came from a person, not a bot or app user.
+    var fromPerson: Bool
 
     var title: String {
         switch kind {
@@ -46,7 +48,7 @@ final class SlackLiveClient {
     private var userToken = ""
     private var appToken = ""
     private var selfID: String?
-    private var userNames: [String: String] = [:]
+    private var users: [String: (name: String, isBot: Bool)] = [:]
     private var channelNames: [String: String] = [:]
     private var socket: URLSessionWebSocketTask?
     private var reconnectScheduled = false
@@ -186,28 +188,34 @@ final class SlackLiveClient {
             return
         }
 
-        let sender = await userName(user)
+        let (sender, isBot) = await userInfo(user)
+        let fromPerson = !isBot && event["bot_id"] == nil
         let channelName = kind == .channel ? await self.channelName(channel) : ""
         let ts = Double(event["ts"] as? String ?? "") ?? Date().timeIntervalSince1970
 
         var entry = unread[channel] ?? SlackUnread(id: channel, kind: kind, sender: sender, channelName: channelName,
-                                                   latest: .distantPast, count: 0)
+                                                   latest: .distantPast, count: 0, fromPerson: fromPerson)
         entry.sender = sender
+        entry.fromPerson = fromPerson
         entry.latest = Date(timeIntervalSince1970: ts)
         entry.count += 1
         unread[channel] = entry
     }
 
-    private func userName(_ id: String) async -> String {
-        if let cached = userNames[id] { return cached }
+    private func userInfo(_ id: String) async -> (name: String, isBot: Bool) {
+        if let cached = users[id] { return cached }
         let response = try? await api("users.info", token: userToken, params: ["user": id])
         let user = response?["user"] as? [String: Any]
         let profile = user?["profile"] as? [String: Any]
         let name = [profile?["display_name"], profile?["real_name"], user?["name"]]
             .compactMap { $0 as? String }
             .first { !$0.isEmpty } ?? id
-        userNames[id] = name
-        return name
+        // Slackbot (USLACKBOT) reports is_bot false; app users report is_app_user.
+        let isBot = user?["is_bot"] as? Bool == true || user?["is_app_user"] as? Bool == true || id == "USLACKBOT"
+        let info = (name: name, isBot: isBot)
+        // Cache only successful lookups so a failed request is retried next time.
+        if user != nil { users[id] = info }
+        return info
     }
 
     private func channelName(_ id: String) async -> String {

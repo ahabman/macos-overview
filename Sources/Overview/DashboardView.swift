@@ -16,6 +16,7 @@ struct DashboardView: View {
                 HStack(spacing: 12) {
                     MessagesTile(slack: model.slack, teams: model.teams, trusted: model.accessibilityTrusted,
                                  slackConversations: model.slackUnread, slackLiveState: model.slackLiveState)
+                        .modifier(PersonMessageGlow(active: model.personMessageWaiting))
                     FlipCard(flipped: model.showHackerNews) {
                         GitHubTile(result: model.gitHub, error: model.gitHubError, now: model.now)
                     } back: {
@@ -26,6 +27,15 @@ struct DashboardView: View {
         }
         .padding(40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Sits inside the top padding, so the tiles do not move when it appears.
+        .overlay(alignment: .top) {
+            if model.personMessageWaiting {
+                PersonMessageBand()
+                    .frame(height: 28)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.6), value: model.personMessageWaiting)
         .background(Theme.background)
         .foregroundStyle(.white)
         .preferredColorScheme(.dark)
@@ -61,6 +71,66 @@ private struct Tile<Content: View>: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(RoundedRectangle(cornerRadius: 24).fill(Theme.tile))
         .contentShape(RoundedRectangle(cornerRadius: 24))
+    }
+}
+
+/// Band across the top edge of the window while a Slack message from a person
+/// is unread: soft colour blobs that drift left to right and slowly change hue.
+private struct PersonMessageBand: View {
+    private struct Blob {
+        let start: Double      // starting position, fraction of the width
+        let speed: Double      // widths per second
+        let radius: Double     // fraction of the width
+        let hue: Double        // starting hue, 0...1
+        let hueSpeed: Double   // hue turns per second
+        let height: Double     // vertical position, 0...1
+    }
+
+    // @State keeps one random set for the life of the view.
+    @State private var blobs: [Blob] = (0..<7).map { _ in
+        Blob(start: .random(in: 0..<1.4), speed: .random(in: 0.035...0.085),
+             radius: .random(in: 0.18...0.43), hue: .random(in: 0..<1),
+             hueSpeed: .random(in: 0.02...0.09), height: .random(in: 0...1))
+    }
+
+    var body: some View {
+        TimelineView(.animation) { context in
+            Canvas { canvas, size in
+                let t = context.date.timeIntervalSinceReferenceDate
+                let rect = Path(CGRect(origin: .zero, size: size))
+                canvas.blendMode = .plusLighter
+                for blob in blobs {
+                    let x = ((blob.start + t * blob.speed).truncatingRemainder(dividingBy: 1.4) - 0.2) * size.width
+                    let hue = (blob.hue + t * blob.hueSpeed).truncatingRemainder(dividingBy: 1)
+                    let color = Color(hue: hue, saturation: 0.8, brightness: 0.9)
+                    let center = CGPoint(x: x, y: size.height * (0.3 + 0.4 * blob.height))
+                    canvas.fill(rect, with: .radialGradient(Gradient(colors: [color.opacity(0.8), color.opacity(0)]),
+                                                            center: center, startRadius: 0,
+                                                            endRadius: blob.radius * size.width))
+                }
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// Soft orange halo around a tile, pulsing slowly, while a Slack message from a
+/// person is unread.
+private struct PersonMessageGlow: ViewModifier {
+    let active: Bool
+    private let period = 4.0
+
+    func body(content: Content) -> some View {
+        if active {
+            TimelineView(.animation) { context in
+                let t = context.date.timeIntervalSinceReferenceDate
+                let pulse = (sin(t * 2 * .pi / period) + 1) / 2
+                content
+                    .shadow(color: Theme.orange.opacity(0.1 + 0.25 * pulse), radius: 7 * pulse)
+            }
+        } else {
+            content
+        }
     }
 }
 

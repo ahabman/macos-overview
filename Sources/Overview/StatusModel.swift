@@ -16,6 +16,13 @@ final class StatusModel: ObservableObject {
     @Published var sessions: [ClaudeSessionReader.Session] = []
     @Published var slackUnread: [SlackUnread] = []
     @Published var slackLiveState: SlackLiveClient.State = .notConfigured
+    /// Test override for the person-message cue, read every 2 s:
+    /// `defaults write com.bamfhealth.overview simulatePersonMessage -bool true`.
+    @Published var simulatePersonMessage = false
+    /// True while an unread Slack conversation's latest message came from a person.
+    var personMessageWaiting: Bool {
+        simulatePersonMessage || (slack != .none && slackUnread.contains { $0.fromPerson })
+    }
     @Published var hackerNews: [HackerNewsReader.Story] = []
     @Published var hackerNewsError: String?
     @Published var gitHub: GitHubReader.Result?
@@ -102,6 +109,8 @@ final class StatusModel: ObservableObject {
         let defaults = UserDefaults.standard
         if let value = defaults.string(forKey: "simulateSlack"), !value.isEmpty { slack = .label(value) }
         if let value = defaults.string(forKey: "simulateTeams"), !value.isEmpty { teams = .label(value) }
+        let simulatePerson = defaults.bool(forKey: "simulatePersonMessage")
+        if simulatePerson != simulatePersonMessage { simulatePersonMessage = simulatePerson }
         // Slack's badge clears when everything is read; drop the conversation list with it.
         if slack == .none { slackLive.clearUnread() }
         sessions = ClaudeSessionReader.read(now: now)
