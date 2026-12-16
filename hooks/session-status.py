@@ -47,6 +47,27 @@ def host_app_path():
     return found
 
 
+def claude_pid():
+    """PID of the nearest ancestor process named `claude` (the Claude Code CLI
+    running this session), or None. Overview drops the record once that
+    process has exited, because SessionEnd does not fire when the desktop app
+    deletes a session or the process is killed."""
+    pid = os.getppid()
+    for _ in range(10):
+        if pid <= 1:
+            return None
+        try:
+            out = subprocess.run(["/bin/ps", "-o", "ppid=,comm=", "-p", str(pid)],
+                                 capture_output=True, text=True, timeout=2).stdout.strip()
+            ppid, comm = out.split(None, 1)
+        except Exception:
+            return None
+        if os.path.basename(comm) == "claude":
+            return pid
+        pid = int(ppid)
+    return None
+
+
 def main():
     try:
         data = json.load(sys.stdin)
@@ -73,14 +94,14 @@ def main():
     if state is None:
         return
 
-    app_path = ""
+    previous = {}
     try:
         with open(path) as f:
-            app_path = json.load(f).get("app_path", "")
+            previous = json.load(f)
     except Exception:
         pass
-    if not app_path:
-        app_path = host_app_path()
+    app_path = previous.get("app_path") or host_app_path()
+    pid = previous.get("pid") or claude_pid()
 
     record = {
         "session_id": session_id,
@@ -89,6 +110,7 @@ def main():
         "event": event,
         "updated": time.time(),
         "app_path": app_path,
+        "pid": pid,
         "transcript_path": data.get("transcript_path", ""),
     }
     os.makedirs(STATUS_DIR, exist_ok=True)

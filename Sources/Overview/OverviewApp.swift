@@ -22,6 +22,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.showDashboard = { [weak self] in self?.showWindow() }
         model.start()
         showWindow()
+        // h (no modifier keys) flips the lower-right card between GitHub and Hacker News.
+        // A local monitor works whichever view has keyboard focus.
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+            guard let self, modifiers.isEmpty, event.charactersIgnoringModifiers == "h" else { return event }
+            withAnimation(.easeInOut(duration: 0.5)) { self.model.showHackerNews.toggle() }
+            return nil
+        }
     }
 
     /// Dock icon click with no visible window: show the dashboard again.

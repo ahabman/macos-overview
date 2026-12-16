@@ -21,8 +21,8 @@ enum ClaudeSessionReader {
     static let directory = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent(".claude/overview-sessions")
 
-    /// Files not updated for this long are treated as ended sessions
-    /// (SessionEnd does not fire when a process is killed).
+    /// Files not updated for this long are treated as ended sessions. Covers
+    /// records without a `pid` (written before the hook recorded one).
     static let staleAfter: TimeInterval = 12 * 3600
 
     static func read(now: Date = Date()) -> [Session] {
@@ -35,6 +35,12 @@ enum ClaudeSessionReader {
                       let id = obj["session_id"] as? String,
                       let state = obj["state"] as? String,
                       let updated = obj["updated"] as? Double else { return nil }
+                // The session's claude process exited without SessionEnd (for
+                // example, the desktop app deleted the session): drop the record.
+                if let pid = obj["pid"] as? Int, !isClaudeProcess(pid) {
+                    try? FileManager.default.removeItem(at: url)
+                    return nil
+                }
                 let transcript = obj["transcript_path"] as? String ?? ""
                 return Session(id: id, cwd: obj["cwd"] as? String ?? "", state: state,
                                updated: Date(timeIntervalSince1970: updated),
@@ -47,5 +53,13 @@ enum ClaudeSessionReader {
                 let l = order[lhs.state] ?? 4, r = order[rhs.state] ?? 4
                 return l != r ? l < r : lhs.updated > rhs.updated
             }
+    }
+
+    /// True when `pid` is a running process whose executable is named `claude`.
+    /// The name check guards against the PID being reused by another process.
+    private static func isClaudeProcess(_ pid: Int) -> Bool {
+        var buffer = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
+        guard proc_pidpath(Int32(pid), &buffer, UInt32(buffer.count)) > 0 else { return false }
+        return (String(cString: buffer) as NSString).lastPathComponent == "claude"
     }
 }
